@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="apple-itunes-app" content="app-id=6827134157">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gridolu Puzzle</title>
+<meta name="description" content="Where does the piece go? A, B or C? Solve today's Gridolu puzzle.">
+<meta property="og:title" content="Gridolu Puzzle – A, B or C?">
+<meta property="og:description" content="Only one spot clears the most lines. Can you find it?">
+<meta property="og:image" content="https://gridolu.com/icon.png">
+<link rel="icon" href="../icon.png">
+<style>
+  :root { color-scheme: dark; --sun: #ffc84d; --coral: #ff6b4d; --mint: #3dd6a3; --sky: #4c7dff; --pink: #ff8fc7; --ink: #1b1340; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: radial-gradient(circle at 30% 0%, #4b34c4, #1b1340 60%, #0d0b1f); color: #fff;
+    display: flex; flex-direction: column; align-items: center; padding: 28px 16px 32px; }
+  main { width: 100%; max-width: 460px; text-align: center; }
+  .kicker { color: var(--sun); font-weight: 800; letter-spacing: 1px; margin: 0; }
+  h1 { font-size: 1.9rem; margin: 6px 0 16px; line-height: 1.15; text-wrap: balance; }
+  canvas { width: 100%; max-width: 420px; aspect-ratio: 1; border-radius: 22px; background: #1e1450; box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+  .row { display: flex; gap: 12px; justify-content: center; margin: 18px 0 6px; }
+  button, .cta { border: 0; border-radius: 999px; font-weight: 900; font-size: 1.35rem; padding: 14px 0; width: 30%; color: var(--ink); cursor: pointer; }
+  .cta { display: block; width: 100%; text-decoration: none; font-size: 1.1rem; padding: 15px 20px; margin-top: 12px;
+    background: linear-gradient(135deg, var(--sun), var(--coral)); }
+  .cta.alt { background: rgba(255,255,255,.12); color: #fff; }
+  .result { margin-top: 14px; padding: 16px; border-radius: 20px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
+  .result h2 { margin: 0 0 6px; font-size: 1.7rem; }
+  p { color: rgba(255,255,255,.8); line-height: 1.5; margin: 8px 0; }
+  .list { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 22px; }
+  .list a { color: #fff; text-decoration: none; background: rgba(255,255,255,.08); border-radius: 12px; padding: 8px 12px; font-weight: 700; }
+  .list a.on { background: var(--sun); color: var(--ink); }
+  footer { margin-top: 30px; font-size: .85rem; color: rgba(255,255,255,.55); }
+  footer a { color: rgba(255,255,255,.8); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p class="kicker" id="kicker">GRIDOLU PUZZLE</p>
+  <h1 id="q">Loading…</h1>
+  <canvas id="c" width="840" height="840" aria-label="Puzzle board"></canvas>
+  <canvas id="piece" width="420" height="200" aria-label="Piece" style="max-width:210px;aspect-ratio:auto;height:auto;background:none;box-shadow:none;margin-top:14px"></canvas>
+  <p id="hint"></p>
+  <div class="row" id="pick">
+    <button style="background:var(--sky)" data-l="A">A</button>
+    <button style="background:var(--sun)" data-l="B">B</button>
+    <button style="background:var(--pink)" data-l="C">C</button>
+  </div>
+  <div class="result" id="res" hidden>
+    <h2 id="rt"></h2>
+    <p id="rd"></p>
+    <a class="cta" id="open" href="#">Play more in Gridolu</a>
+    <a class="cta alt" href="https://apps.apple.com/app/id6827134157">Free on the App Store</a>
+  </div>
+  <div class="list" id="list"></div>
+  <footer><a href="/">gridolu.com</a> · <a href="/privacy.html">Privacy</a></footer>
+</main>
+<script>
+const DE = (navigator.language || '').toLowerCase().startsWith('de');
+const T = DE ? {
+  load: 'Lädt …', hint: 'Wohin passt das Teil am besten?', right: 'Richtig! 🎉', wrong: 'Knapp daneben!',
+  lines: n => `${n} Reihen mit einem Zug.`, best: (l, n, b, m) => `Bei ${l}: ${n} Reihen. Am besten war ${b} mit ${m} Reihen.`,
+  more: 'Mehr Rätsel in Gridolu', store: 'Gratis im App Store', none: 'Rätsel nicht gefunden.'
+} : {
+  load: 'Loading…', hint: 'Where does the piece fit best?', right: 'Correct! 🎉', wrong: 'So close!',
+  lines: n => `${n} lines with one move.`, best: (l, n, b, m) => `At ${l}: ${n} lines. Best was ${b} with ${m} lines.`,
+  more: 'Play more in Gridolu', store: 'Free on the App Store', none: 'Puzzle not found.'
+};
+const COLORS = { c: '#ff6b4a', o: '#ff9f3d', y: '#ffc83d', m: '#3dd6a3', g: '#7ccf5a', b: '#4c7dff', s: '#43c6e8', v: '#b46bff', p: '#ff8fc7' };
+const TINT = { A: '#4c7dff', B: '#ffc83d', C: '#ff8fc7' };
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let P = null, picked = null;
+
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function jelly(x, y, s, col, happy) {
+  rr(x, y + s * .06, s, s * .96, s * .24); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill();
+  rr(x, y, s, s * .94, s * .24); ctx.fillStyle = col; ctx.fill();
+  rr(x + s * .14, y + s * .08, s * .36, s * .12, s * .06); ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fill();
+  const ey = y + s * .48, r = s * .1;
+  for (const ex of [x + s * .33, x + s * .67]) {
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, r, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1b1340'; ctx.beginPath(); ctx.arc(ex, ey + r * .1, r * .5, 0, 7); ctx.fill();
+  }
+  ctx.strokeStyle = '#1b1340'; ctx.lineWidth = s * .05; ctx.beginPath();
+  ctx.arc(x + s * .5, y + s * (happy ? .6 : .62), s * (happy ? .12 : .08), .2, Math.PI - .2); ctx.stroke();
+}
+function cells(l) { return P.slots[l].map(([r, c]) => r * 8 + c); }
+function filled() { const f = new Set(); P.layout.forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== '.') f.add(r * 8 + c); })); return f; }
+function lines(l) {
+  const b = filled(); cells(l).forEach(i => b.add(i));
+  const rows = [], cols = [];
+  for (let r = 0; r < 8; r++) if ([...Array(8).keys()].every(c => b.has(r * 8 + c))) rows.push(r);
+  for (let c = 0; c < 8; c++) if ([...Array(8).keys()].every(r => b.has(r * 8 + c))) cols.push(c);
+  return { rows, cols, n: rows.length + cols.length };
+}
+function answer() { return ['A', 'B', 'C'].reduce((a, l) => lines(l).n > lines(a).n ? l : a, 'A'); }
+
+function draw() {
+  const W = cv.width, g = 8, s = (W - g * 9) / 8;
+  ctx.clearRect(0, 0, W, W);
+  const pc = new Set(picked ? cells(picked) : []), ln = picked ? lines(picked) : { rows: [], cols: [] };
+  for (let i = 0; i < 64; i++) {
+    const r = Math.floor(i / 8), c = i % 8, x = g + c * (s + g), y = g + r * (s + g);
+    const ch = P.layout[r][c], glow = ln.rows.includes(r) || ln.cols.includes(c);
+    if (ch !== '.') jelly(x, y, s, COLORS[ch] || '#888', glow);
+    else if (pc.has(i)) jelly(x, y, s, COLORS[P.color] || '#b46bff', true);
+    else { rr(x, y, s, s, 14); ctx.fillStyle = 'rgba(255,255,255,.07)'; ctx.fill(); }
+    if (glow) { rr(x, y, s, s, 14); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill(); }
+  }
+  for (const l of ['A', 'B', 'C']) {
+    const cs = P.slots[l], rs = cs.map(v => v[0]), cl = cs.map(v => v[1]);
+    const x = g + Math.min(...cl) * (s + g) - 4, y = g + Math.min(...rs) * (s + g) - 4;
+    const w = (Math.max(...cl) - Math.min(...cl) + 1) * (s + g) - g + 8, h = (Math.max(...rs) - Math.min(...rs) + 1) * (s + g) - g + 8;
+    ctx.setLineDash([16, 10]); ctx.lineWidth = 6; ctx.strokeStyle = TINT[l]; rr(x, y, w, h, 18); ctx.stroke(); ctx.setLineDash([]);
+    if (picked !== l) {
+      const cx = x + w / 2, cy = y + h / 2;
+      ctx.fillStyle = TINT[l]; ctx.beginPath(); ctx.arc(cx, cy, s * .42, 0, 7); ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = '#1b1340'; ctx.stroke();
+      ctx.fillStyle = '#1b1340'; ctx.font = `900 ${s * .5}px -apple-system, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(l, cx, cy + 2);
+    }
+  }
+}
+
+function drawPiece() {
+  const pv = document.getElementById('piece'), c2 = pv.getContext('2d');
+  const rows = Math.max(...P.shape.map(v => v[0])) + 1, cols = Math.max(...P.shape.map(v => v[1])) + 1;
+  const s = 58, g = 6; pv.width = cols * (s + g); pv.height = rows * (s + g); pv.style.width = (cols * 32) + 'px';
+  P.shape.forEach(([r, c]) => { drawJellyOn(c2, c * (s + g), r * (s + g), s, COLORS[P.color] || '#b46bff'); });
+}
+function drawJellyOn(c2, x, y, s, col) {
+  c2.beginPath(); c2.roundRect(x, y, s, s * .94, s * .24); c2.fillStyle = col; c2.fill();
+  c2.beginPath(); c2.roundRect(x + s * .14, y + s * .08, s * .36, s * .12, s * .06); c2.fillStyle = 'rgba(255,255,255,.45)'; c2.fill();
+  for (const ex of [x + s * .33, x + s * .67]) {
+    c2.fillStyle = '#fff'; c2.beginPath(); c2.arc(ex, y + s * .48, s * .1, 0, 7); c2.fill();
+    c2.fillStyle = '#1b1340'; c2.beginPath(); c2.arc(ex, y + s * .49, s * .05, 0, 7); c2.fill();
+  }
+}
+
+function pick(l) {
+  document.getElementById('piece').hidden = true;
+  picked = l; draw();
+  const a = answer(), n = lines(l).n;
+  document.getElementById('pick').hidden = true; document.getElementById('hint').hidden = true;
+  document.getElementById('res').hidden = false;
+  document.getElementById('rt').textContent = l === a ? T.right : T.wrong;
+  document.getElementById('rt').style.color = l === a ? 'var(--mint)' : 'var(--coral)';
+  document.getElementById('rd').textContent = l === a ? T.lines(n) : T.best(l, n, a, lines(a).n);
+}
+
+async function start() {
+  document.getElementById('q').textContent = T.load;
+  document.getElementById('hint').textContent = T.hint;
+  document.querySelector('#res .alt').textContent = T.store;
+  document.getElementById('open').textContent = T.more;
+  const data = await fetch('puzzles.json', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ puzzles: [] }));
+  const now = Date.now();
+  const live = data.puzzles.filter(p => Date.parse(p.release) <= now).sort((a, b) => b.number - a.number);
+  const want = parseInt(new URLSearchParams(location.search).get('n') || location.hash.replace('#', ''), 10);
+  P = live.find(p => p.number === want) || live[0];
+  if (!P) { document.getElementById('q').textContent = T.none; return; }
+  document.getElementById('kicker').textContent = `GRIDOLU PUZZLE #${P.number}`;
+  document.getElementById('q').textContent = (DE ? P.hook.de : P.hook.en) || P.hook.en;
+  document.getElementById('open').href = `gridolu://puzzle/${P.number}`;
+  document.getElementById('open').addEventListener('click', () => {
+    setTimeout(() => { if (!document.hidden) location.href = 'https://apps.apple.com/app/id6827134157'; }, 1500);
+  });
+  draw(); drawPiece();
+  document.querySelectorAll('#pick button').forEach(b => b.addEventListener('click', () => pick(b.dataset.l)));
+  const list = document.getElementById('list');
+  live.slice(0, 12).forEach(p => {
+    const a = document.createElement('a'); a.href = `?n=${p.number}`; a.textContent = `#${p.number}`;
+    if (p.number === P.number) a.className = 'on';
+    list.appendChild(a);
+  });
+}
+start();
+</script>
+</body>
+</html>
