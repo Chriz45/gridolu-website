@@ -622,7 +622,7 @@ def scene_film():
     con = cam.constraints.new("TRACK_TO")
     con.target = target
     con.track_axis, con.up_axis = "TRACK_NEGATIVE_Z", "UP_Y"
-    for f, loc, tgt in ((1, (0, -7.5, 3.0), (0, 1.2, 1.4)), (36, (0, -7.2, 2.6), (0, 0.6, 1.2)),
+    for f, loc, tgt in ((1, (0, -9.0, 5.2), (0, 1.6, 0.6)), (36, (0, -8.2, 4.0), (0, 1.0, 0.8)),
                         (120, (0, -4.6, 1.3), (0, 0, 0.8)), (240, (0.5, -4.4, 1.3), (0, 0, 0.8)),
                         (330, (0.2, -5.4, 1.8), (0, 0.8, 0.9)), (450, (-0.6, -6.6, 2.4), (0, 1.0, 1.0))):
         cam.location = loc
