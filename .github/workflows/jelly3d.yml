@@ -1,0 +1,86 @@
+# Gridolu-Jellys in 3D: rendert eine Blender-Szene (Cycles, CPU) verteilt auf viele Rechner und setzt das Video zusammen.
+# Quelle der Szene: Chriz45/Gridolu Tools/video/jelly3d/szene.py (Kopie in .github/jelly3d/).
+name: Jelly 3D
+
+on:
+  workflow_dispatch:
+    inputs:
+      scene:
+        description: "Szene (film, landung, …)"
+        default: film
+      frames:
+        description: "Anzahl Bilder"
+        default: "450"
+      chunks:
+        description: "Teile (Rechner)"
+        default: "30"
+      samples:
+        description: "Cycles-Samples"
+        default: "64"
+      scale:
+        description: "Auflösung in % von 1080×1920"
+        default: "100"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      parts: ${{ steps.p.outputs.parts }}
+    steps:
+      - id: p
+        run: echo "parts=$(python3 -c "import json;print(json.dumps(list(range(int('${{ inputs.chunks }}')))))")" >> $GITHUB_OUTPUT
+
+  render:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        part: ${{ fromJson(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/jelly3d
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Blender
+        run: pip install --quiet bpy==5.3.1
+      - name: Rendern
+        run: |
+          N=${{ inputs.frames }}; C=${{ inputs.chunks }}; I=${{ matrix.part }}
+          A=$(( I * N / C + 1 )); B=$(( (I + 1) * N / C ))
+          echo "Bilder $A–$B"
+          mkdir -p out
+          python .github/jelly3d/szene.py ${{ inputs.scene }} out/f --frames $A-$B --samples ${{ inputs.samples }} --scale ${{ inputs.scale }} 2>&1 | grep -vE "^(Fra:|Saved)" | tail -20
+          ls out | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bilder-${{ matrix.part }}
+          path: out/*.png
+          retention-days: 3
+
+  video:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bilder-*
+          path: frames
+          merge-multiple: true
+      - name: Video
+        run: |
+          sudo apt-get update -qq > /dev/null && sudo apt-get install -y -qq ffmpeg > /dev/null
+          ls frames | wc -l
+          ffmpeg -loglevel error -framerate 30 -i frames/f%04d.png -c:v libx264 -crf 16 -preset slow -pix_fmt yuv420p jelly3d.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: jelly3d.mp4
+          retention-days: 7
