@@ -1,1 +1,11 @@
-[]
+[
+ {
+  "id": "cup360",
+  "name": "Mochi",
+  "sponsor": "Chrizstorm",
+  "credited": true,
+  "colorIndex": 3,
+  "arrive": 362,
+  "day": 360
+ }
+]
