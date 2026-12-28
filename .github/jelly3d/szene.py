@@ -120,6 +120,30 @@ def jelly(name, color, loc=(0, 0, 0), rot_z=0.0, size=1.0, mood="happy", squash=
     eye_z = 0.52 * squash
     for side in (-1, 1):
         x = side * 0.19
+        if mood == "cool":
+            if side == -1:
+                lens = mat_simple("Brille", INK, rough=0.05)
+                lens.node_tree.nodes["Principled BSDF"].inputs["Coat Weight"].default_value = 1.0
+                for sx in (-1, 1):
+                    bpy.ops.mesh.primitive_cube_add(size=1, location=(sx * 0.2, face_y - 0.02, eye_z))
+                    g = bpy.context.object
+                    g.scale = (0.3, 0.06, 0.2)
+                    bv = g.modifiers.new("Rund", "BEVEL")
+                    bv.width, bv.segments = 0.06, 6
+                    smooth(g)
+                    g.data.materials.append(lens)
+                    g.parent = root
+                    bpy.ops.mesh.primitive_cube_add(size=1, location=(sx * 0.2 - 0.07, face_y - 0.06, eye_z + 0.05))
+                    hl = bpy.context.object
+                    hl.scale = (0.08, 0.01, 0.025)
+                    hl.data.materials.append(shine)
+                    hl.parent = root
+                bpy.ops.mesh.primitive_cube_add(size=1, location=(0, face_y - 0.02, eye_z + 0.03))
+                br = bpy.context.object
+                br.scale = (0.12, 0.04, 0.035)
+                br.data.materials.append(lens)
+                br.parent = root
+            continue
         if mood == "sleepy":
             bpy.ops.mesh.primitive_cylinder_add(radius=0.022, depth=0.14, rotation=(0, math.pi / 2, 0),
                                                 location=(x, face_y - 0.005, eye_z))
@@ -152,11 +176,11 @@ def jelly(name, color, loc=(0, 0, 0), rot_z=0.0, size=1.0, mood="happy", squash=
     # Mund: kleiner Bogen (bei „yay“ offen und breiter).
     curve = bpy.data.curves.new(name + "-Mund", "CURVE")
     curve.dimensions = "3D"
-    curve.bevel_depth = 0.022 if mood != "yay" else 0.03
+    curve.bevel_depth = 0.022 if mood not in ("yay", "cool") else 0.03
     curve.bevel_resolution = 6
     spline = curve.splines.new("BEZIER")
-    w = 0.09 if mood != "yay" else 0.13
-    dip = 0.045 if mood in ("happy", "yay") else 0.0
+    w = 0.09 if mood not in ("yay", "cool") else 0.13
+    dip = 0.045 if mood in ("happy", "yay") else (0.07 if mood == "cool" else 0.0)
     spline.bezier_points.add(2)
     pts = [(-w, 0, 0.0), (0, 0, -dip), (w, 0, 0.0)]
     for p, co in zip(spline.bezier_points, pts):
@@ -638,17 +662,320 @@ def scene_film():
                 kp.interpolation = "BEZIER"
 
 
+# ---------- Mochi-Film (Nacht, Pokal, Taufe) ----------
+
+FONT = __import__("os").path.join(__import__("os").path.dirname(__file__), "Fredoka-Bold.ttf")
+
+
+def font():
+    try:
+        return bpy.data.fonts.load(FONT)
+    except Exception:
+        return None
+
+
+def mat_gold():
+    m = bpy.data.materials.new("Gold")
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = srgb((1.0, 0.78, 0.32))
+    b.inputs["Metallic"].default_value = 1.0
+    b.inputs["Roughness"].default_value = 0.16
+    b.inputs["Coat Weight"].default_value = 0.5
+    return m
+
+
+def mat_glow(name, color, strength):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = srgb(color)
+    em.inputs["Strength"].default_value = strength
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return m
+
+
+def night_sky():
+    sky(top=(0.06, 0.05, 0.22), horizon=(0.42, 0.24, 0.62), strength=0.55)
+    rnd = random.Random(21)
+    star = mat_glow("Stern", (1, 0.96, 0.85), 18)
+    for _ in range(220):
+        a, e = rnd.uniform(0, math.tau), rnd.uniform(0.18, 1.35)
+        r = 140
+        p = (r * math.cos(e) * math.cos(a), r * math.cos(e) * math.sin(a) + 30, r * math.sin(e))
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=rnd.uniform(0.12, 0.32), subdivisions=1, location=p)
+        bpy.context.object.data.materials.append(star)
+    moon = bpy.data.lights.new("Mond", "SUN")
+    moon.energy = 1.4
+    moon.angle = math.radians(3)
+    moon.color = (0.72, 0.8, 1.0)
+    o = bpy.data.objects.new("Mond", moon)
+    link(o)
+    o.rotation_euler = (math.radians(52), 0, math.radians(35))
+    for nm, loc, e, col, size in (("Violett", (4, -6, 4), 500, (0.75, 0.6, 1.0), 6),
+                                  ("Rosa", (-4, 6, 3), 1100, (1.0, 0.55, 0.8), 3),
+                                  ("Gegenlicht", (0, 8, 5), 700, (0.6, 0.7, 1.0), 5)):
+        L = bpy.data.lights.new(nm, "AREA")
+        L.energy, L.size, L.color = e, size, col
+        ob = bpy.data.objects.new(nm, L)
+        link(ob)
+        ob.location = loc
+        ob.rotation_euler = (Vector((0, 0, 0.6)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+
+
+def night_clouds():
+    m = mat_simple("Nachtwolke", (0.74, 0.70, 0.96), rough=0.95)
+    m.node_tree.nodes["Principled BSDF"].inputs["Subsurface Weight"].default_value = 0.5
+    rnd = random.Random(5)
+    for cx, cy, cz in ((-3.6, -11.5, 7.0), (3.8, -10.0, 6.0), (-1.6, -14.5, 6.0), (-5, 4, 4.8), (6, 9, 5.5)):
+        for _ in range(7):
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=rnd.uniform(0.9, 1.8),
+                                                 location=(cx + rnd.uniform(-2, 2), cy + rnd.uniform(-0.7, 0.7), cz + rnd.uniform(-0.4, 0.6)))
+            o = bpy.context.object
+            o.scale = (1.4, 0.8, 0.7)
+            smooth(o)
+            o.data.materials.append(m)
+
+
+def trophy(loc, name_text):
+    gold = mat_gold()
+    stone = mat_simple("Sockel", (0.16, 0.12, 0.34), rough=0.35)
+    stone.node_tree.nodes["Principled BSDF"].inputs["Coat Weight"].default_value = 0.8
+    root = bpy.data.objects.new("Pokal", None)
+    link(root)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.35))
+    ped = bpy.context.object
+    ped.scale = (1.15, 1.15, 0.7)
+    bv = ped.modifiers.new("Rund", "BEVEL")
+    bv.width, bv.segments = 0.08, 6
+    smooth(ped)
+    ped.data.materials.append(stone)
+    ped.parent = root
+    cup = bpy.data.objects.new("Pokal-Gold", None)
+    link(cup)
+    cup.parent = root
+    parts = [("cyl", 0.36, 0.08, 0.74), ("cyl", 0.08, 0.36, 0.96), ("sph", 0.36, 0, 1.36), ("cyl", 0.37, 0.18, 1.5)]
+    for kind, r, d, z in parts:
+        if kind == "cyl":
+            bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=d, vertices=64, location=(0, 0, z))
+        else:
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=64, ring_count=32, location=(0, 0, z))
+            bpy.context.object.scale = (1, 1, 1.1)
+        o = bpy.context.object
+        smooth(o)
+        o.data.materials.append(gold)
+        o.parent = cup
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.17, minor_radius=0.035, location=(side * 0.4, 0, 1.38),
+                                         rotation=(math.pi / 2, 0, 0), major_segments=48, minor_segments=12)
+        h = bpy.context.object
+        smooth(h)
+        h.data.materials.append(gold)
+        h.parent = cup
+    f = font()
+    for txt, z, size in (("CHAMPION", 0.5, 0.15), (name_text, 0.27, 0.2)):
+        cu = bpy.data.curves.new("Gravur", "FONT")
+        cu.body = txt
+        if f:
+            cu.font = f
+        cu.size = size
+        cu.align_x = "CENTER"
+        cu.extrude = 0.012
+        ob = bpy.data.objects.new("Gravur", cu)
+        link(ob)
+        ob.data.materials.append(gold)
+        ob.location = (0, -0.585, z)
+        ob.rotation_euler = (math.pi / 2, 0, 0)
+        ob.parent = root
+    root.location = loc
+    return root, cup
+
+
+def jelly_text(text, loc, size=1.0, color=COLORS["sky"]):
+    cu = bpy.data.curves.new("Titel", "FONT")
+    cu.body = text
+    f = font()
+    if f:
+        cu.font = f
+    cu.size = size
+    cu.align_x = "CENTER"
+    cu.extrude = 0.12
+    cu.bevel_depth = 0.05
+    cu.bevel_resolution = 4
+    ob = bpy.data.objects.new("Titel", cu)
+    link(ob)
+    ob.data.materials.append(mat_gummy("Titel-Gummi", color))
+    ob.location = loc
+    ob.rotation_euler = (math.pi / 2, 0, 0)
+    return ob
+
+
+def scene_mochi():
+    """20-Sekunden-Film „Mochi“ (600 Bilder, 30 fps): Nacht, Pokal, Taufe, Willkommen. Texte kommen per ffmpeg."""
+    night_sky()
+    island(radius=7)
+    for o in bpy.data.objects:          # Insel-Wolken (Tag) aus, Nachtwolken an
+        if o.data and getattr(o.data, "materials", None) and o.data.materials and o.data.materials[0].name == "Wolke":
+            o.hide_render = True
+    night_clouds()
+    flowers(40, 5.4, seed=12)
+    palm((-3.8, 5.6, 0), seed=2)
+    palm((4.0, 6.2, 0), lean=-0.3, seed=5)
+    sc = bpy.context.scene
+    sc.frame_start, sc.frame_end = 1, 600
+    sc.render.fps = 30
+
+    root, cup = trophy((-1.0, 2.0, 0), "Chrizstorm")
+    glow = bpy.data.lights.new("Pokal-Licht", "POINT")
+    glow.energy, glow.color, glow.shadow_soft_size = 260, (1.0, 0.8, 0.45), 0.6
+    gl = bpy.data.objects.new("Pokal-Licht", glow)
+    link(gl)
+    gl.location = (-0.6, 1.0, 2.4)
+    cup.rotation_euler = (0, 0, 0)
+    cup.keyframe_insert("rotation_euler", frame=1)
+    cup.rotation_euler = (0, 0, math.radians(200))
+    cup.keyframe_insert("rotation_euler", frame=260)
+
+    # Die Lichtkugel steigt aus dem Pokal, schwebt nach vorn und platzt.
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.22, segments=48, ring_count=24, location=(-1.0, 2.0, 1.6))
+    orb = bpy.context.object
+    smooth(orb)
+    orb.data.materials.append(mat_glow("Kugel", (0.75, 0.88, 1.0), 30))
+    ol = bpy.data.lights.new("Kugel-Licht", "POINT")
+    ol.energy, ol.color, ol.shadow_soft_size = 0, (0.7, 0.85, 1.0), 0.3
+    olo = bpy.data.objects.new("Kugel-Licht", ol)
+    link(olo)
+    olo.parent = orb
+    path = [(200, (-1.0, 2.0, 1.6), 0.0), (215, (-1.0, 2.0, 2.1), 1.0), (240, (-0.2, 1.0, 2.6), 1.0),
+            (262, (0.5, -0.3, 1.4), 1.0), (272, (0.6, -0.5, 0.6), 1.3), (276, (0.6, -0.5, 0.6), 0.0)]
+    orb.scale = (0, 0, 0)
+    orb.keyframe_insert("scale", frame=199)
+    for f, p, s in path:
+        orb.location = p
+        orb.keyframe_insert("location", frame=f)
+        orb.scale = (s, s, s)
+        orb.keyframe_insert("scale", frame=f)
+    for f, e in ((199, 0), (215, 180), (270, 260), (276, 0)):
+        ol.energy = e
+        ol.keyframe_insert("energy", frame=f)
+
+    # Glitzer beim Platzen
+    rnd = random.Random(9)
+    spark = mat_glow("Glitzer", (1.0, 0.86, 0.45), 14)
+    for i in range(70):
+        d = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.3, 1))).normalized() * rnd.uniform(0.8, 2.4)
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=rnd.uniform(0.012, 0.028), subdivisions=1, location=(0.6, -0.5, 0.6))
+        sp = bpy.context.object
+        sp.data.materials.append(spark)
+        sp.scale = (0, 0, 0)
+        sp.keyframe_insert("scale", frame=272)
+        sp.keyframe_insert("location", frame=272)
+        sp.scale = (1, 1, 1)
+        sp.keyframe_insert("scale", frame=275)
+        sp.location = Vector((0.6, -0.5, 0.6)) + d
+        sp.keyframe_insert("location", frame=300 + rnd.randint(0, 20))
+        sp.scale = (0, 0, 0)
+        sp.keyframe_insert("scale", frame=330 + rnd.randint(0, 30))
+
+    # Mochi erscheint
+    mochi = jelly("Mochi", COLORS["sky"], loc=(0.6, -0.5, 0.05), rot_z=math.radians(-6), mood="cool")
+    for f, s in ((272, 0.0), (280, 1.18), (287, 0.9), (294, 1.05), (300, 1.0)):
+        mochi.scale = (s, s, s)
+        mochi.keyframe_insert("scale", frame=f)
+    look_glint = None
+    bounce(mochi, 400, height=1.0)
+    bounce(mochi, 470, height=0.6)
+
+    # Die anderen kommen gehüpft
+    friends = []
+    for nm, c, start, end, size in (("Momo", "pink", (-4.5, 0.8), (-1.7, 0.2), 0.85), ("Kiki", "mint", (4.5, 1.0), (1.7, 0.3), 0.85),
+                                    ("Sunny", "sun", (-5.0, 3.0), (-2.6, 2.4), 0.75), ("Vio", "violet", (5.0, 3.2), (2.7, 2.6), 0.75),
+                                    ("Coco", "coral", (1.2, 5.5), (1.4, 3.4), 0.7)):
+        j = jelly(nm, COLORS[c], loc=(start[0], start[1], 0.05), rot_z=math.atan2(-end[0], 3) * 0.6, size=size, mood="yay",
+                  look=(-end[0] * 0.15, -0.2))
+        friends.append(j)
+        hops = 3
+        for h in range(hops + 1):
+            t = h / hops
+            f0 = 300 + h * 14 + len(friends) * 3
+            j.location = (start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t, 0.05)
+            j.keyframe_insert("location", frame=f0)
+            if h < hops:
+                j.location = (start[0] + (end[0] - start[0]) * (t + 0.5 / hops), start[1] + (end[1] - start[1]) * (t + 0.5 / hops), 0.75)
+                j.keyframe_insert("location", frame=f0 + 7)
+        bounce(j, 405 + len(friends) * 5, height=0.6, base_scale=size)
+
+    # Konfetti zum Jubel
+    confetti((0, 0.4, 1.0), count=110, spread=(3.0, 1.6, 1.8), seed=17)
+    pieces = [o for o in bpy.data.objects if o.type == "MESH" and o.data.materials and o.data.materials[0].name.startswith("Konfetti")]
+    for i, o in enumerate(pieces):
+        top = o.location.copy()
+        burst = 395 + (i % 3) * 4
+        o.scale = (0, 0, 0)
+        o.keyframe_insert("scale", frame=burst)
+        o.scale = (1, 0.45, 1)
+        o.keyframe_insert("scale", frame=burst + 4)
+        o.location = top - Vector((0, 0, 1.2))
+        o.keyframe_insert("location", frame=burst)
+        o.location = top + Vector((0, 0, 0.6))
+        o.keyframe_insert("location", frame=burst + 14)
+        o.location = top - Vector((0, 0, 1.4))
+        o.keyframe_insert("location", frame=burst + 180)
+        o.rotation_euler.x += 7
+        o.keyframe_insert("rotation_euler", frame=burst + 180)
+
+    # Gelee-Schrift MOCHI steigt hinter der Insel auf
+    title = jelly_text("MOCHI", (0, 4.6, -2.2), size=1.6, color=(0.22, 0.42, 1.0))
+    title.keyframe_insert("location", frame=470)
+    title.location = (0, 4.6, 2.7)
+    title.keyframe_insert("location", frame=520)
+
+    # Kamera: über den Wolken → hinab → Pokal → Mochi → zurück für den Titel
+    target = bpy.data.objects.new("Ziel", None)
+    link(target)
+    cam = camera((0, -14, 9), (0, 0, 2), lens=35)
+    con = cam.constraints.new("TRACK_TO")
+    con.target = target
+    con.track_axis, con.up_axis = "TRACK_NEGATIVE_Z", "UP_Y"
+    keys = ((1, (0.0, -15.5, 9.5), (0, 0, 3.5)), (75, (0.6, -10.0, 5.4), (0, 1.2, 1.6)),
+            (120, (0.4, -1.6, 1.6), (-1.0, 2.0, 1.2)), (200, (-2.6, -1.2, 1.9), (-1.0, 2.0, 1.35)),
+            (250, (-0.6, -3.6, 2.2), (0.0, 0.8, 1.4)), (300, (0.9, -3.3, 0.95), (0.6, -0.5, 0.55)),
+            (390, (0.2, -3.6, 1.05), (0.6, -0.5, 0.6)), (460, (0.0, -6.2, 1.9), (0.3, 0.6, 0.8)),
+            (600, (0.0, -8.6, 2.6), (0, 1.8, 1.6)))
+    for f, loc, tgt in keys:
+        cam.location = loc
+        cam.keyframe_insert("location", frame=f)
+        target.location = tgt
+        target.keyframe_insert("location", frame=f)
+    focus = bpy.data.objects.new("Fokus", None)
+    link(focus)
+    for f, p in ((1, (-1.0, 2.0, 1.2)), (200, (-1.0, 2.0, 1.2)), (262, (0.6, -0.5, 0.6)), (460, (0.6, -0.5, 0.6)), (560, (0.3, 1.5, 1.4))):
+        focus.location = p
+        focus.keyframe_insert("location", frame=f)
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_object = focus
+    cam.data.dof.aperture_fstop = 2.6
+    for a in bpy.data.actions:
+        for fc in getattr(a, "fcurves", []):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+
+
 if __name__ == "__main__":
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
-    ap.add_argument("scene", choices=["nahaufnahme", "insel", "gruppe", "landung", "film"])
+    ap.add_argument("scene", choices=["nahaufnahme", "insel", "gruppe", "landung", "film", "mochi"])
     ap.add_argument("--frames", default="", help="Film: z. B. 1-90 (rendert PNG-Folge nach out###)")
     ap.add_argument("out")
     ap.add_argument("--samples", type=int, default=64)
     ap.add_argument("--scale", type=int, default=100)
     a = ap.parse_args(argv)
     reset()
-    {"nahaufnahme": scene_closeup, "insel": scene_island, "gruppe": scene_group, "landung": scene_landing, "film": scene_film}[a.scene]()
+    {"nahaufnahme": scene_closeup, "insel": scene_island, "gruppe": scene_group, "landung": scene_landing, "film": scene_film, "mochi": scene_mochi}[a.scene]()
     render_setup(a.samples, a.scale)
     sc = bpy.context.scene
     if a.frames:
